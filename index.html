@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Block Arcade</title>
+<meta name="claude:search" content="Block Arcade is a puzzle arcade with four games: water sort, sliding blocks, block fit and nut sort. Players clear endless generated levels, earn coins and spend them on boosters. It looks like four bold flat-color panels, one per game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="Four endless puzzle games. No ads, no real money, works offline.">
+<meta name="theme-color" content="#1b120c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Block Arcade">
+<!-- black-translucent keeps an unfolded iPhone Duo at full height after the app returns from the background -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preload" href="fonts/dela.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <section id="home" aria-label="Games">
+    <header class="bar">
+      <h1>Block Arcade</h1>
+      <button class="ic" id="b-gift" aria-label="Daily gift" hidden></button>
+      <button class="coins" id="b-shop" aria-label="Open the shop"></button>
+      <button class="ic" id="b-set" aria-label="Settings"></button>
+    </header>
+    <div class="cabs" id="cabs"></div>
+  </section>
+  <section id="game" hidden>
+    <header class="hud">
+      <button class="ic" id="g-back" aria-label="Back to games"></button>
+      <button class="ttl" id="g-menu" aria-label="Rules, restart and level list"><b id="g-name"></b><span id="g-lvl"></span></button>
+      <div class="bonus" id="g-bonus"></div>
+      <button class="coins" id="g-coins" aria-label="Open the shop"></button>
+    </header>
+    <div class="info" id="g-info" role="status"></div>
+    <div class="stage" id="stage"><canvas id="cv" aria-label="Puzzle board"></canvas><div class="load" id="load">Building level</div></div>
+    <nav class="dock" id="dock" aria-label="Boosters"></nav>
+  </section>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="veil" id="veil" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
