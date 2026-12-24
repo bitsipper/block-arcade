@@ -150,7 +150,7 @@ const TIPS = [
   ['pour', L => L.n === 1, 'Tap a jar, then tap another to pour'],
   ['pour', L => /[A-Z]/.test(L.cells.join('')), 'Cloudy layers show their color once they reach the top'],
   ['pour', L => L.V.some(v => v.cover), 'Finish the color on a paper bag to lift it'],
-  ['pour', L => L.V.some(v => v.cap === 8), 'The tall jar needs eight layers of one color'],
+  ['pour', L => L.V.some(v => v.cap === 8), 'One color has 8 layers here. The tall jar holds them all'],
   ['nut', L => L.n < 3, 'Tap a bolt, then another. One color per bolt'],
   ['nut', L => L.V.some(v => v.paint), 'A painted bolt only takes its own color'],
   ['nut', L => L.V.some(v => v.lock), 'Padlocks open after that many finished colors'],

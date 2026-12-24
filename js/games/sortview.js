@@ -4,6 +4,7 @@ import * as R from '../core/sort.js';
 import { S } from '../core/store.js';
 
 const low = s => s.toLowerCase(), hidden = c => c !== c.toLowerCase();
+const cap = t => t[0].toUpperCase() + t.slice(1);
 export const JAR = { w: 1, cell: 0.56, top: 0.44, base: 0.1 }, BOLT = { w: 1, cell: 0.36, top: 0.34, base: 0.3 };
 export const tall = (m, cap) => (m === 'pour' ? cap * JAR.cell + JAR.top + JAR.base : cap * BOLT.cell + BOLT.top + BOLT.base);
 
@@ -24,7 +25,7 @@ export function drawJar(g, u, cap, cells, o = {}) {
   list.forEach((p, i) => {
     if (p.a <= 0) return;
     const h1 = h + p.a * cu, hid = hidden(p.c), col = hid ? '#46565a' : HUE[p.c];
-    g.fillStyle = col; band(h, h1 + 0.6, i === 0);
+    g.fillStyle = col; band(i && list[i - 1].c === p.c ? h - 1.5 : h, h1 + 0.6, i === 0);
     if (hid) label(g, '?', 0, -(h + h1) / 2, cu * 0.62, '#aebcbf', null);
     else if (S.settings.marks && p.a === 1 && !rot) mark(g, p.c, 0, -(h + h1) / 2, cu * 0.6);
     const nxt = list[i + 1];
@@ -123,12 +124,16 @@ export class SortView extends Stage {
     if (i === this.sel) return this.pick(-1);
     const n = R.canMove(this.L, this.cells, this.sel, i, this.st);
     if (n) return this.go(this.sel, i, n);
-    if (this.cells[i] && !this.st.done[i] && !this.st.covered[i] && !this.st.locked[i]) return this.trySelect(i);
+    if (this.st.done[this.sel] && !this.st.covered[i] && !this.st.locked[i] && !this.cells[i]) { this.api.toast('That bolt is too short, or painted another color'); return this.shake(i); }
+    if (this.cells[i] && (!this.st.done[i] || R.canRehome(this.L, this.cells[i], i)) && !this.st.covered[i] && !this.st.locked[i]) return this.trySelect(i);
     this.refuse(i);
   }
   trySelect(i) {
     if (this.st.covered[i] || this.st.locked[i]) return this.refuse(i);
-    if (this.st.done[i] || !this.cells[i]) return this.shake(i);
+    if (!this.cells[i]) return this.shake(i);
+    if (this.st.done[i] && !R.canRehome(this.L, this.cells[i], i)) {
+      this.api.toast(`${cap(NAME[low(this.cells[i])[0]])} is finished`); return this.shake(i);
+    }
     this.finish(t => t.who?.includes(i)); this.pick(i); this.api.sfx('tap');
   }
   refuse(i) {
@@ -148,10 +153,13 @@ export class SortView extends Stage {
     this.hint = null; this.pulse = false;
     const before = this.cells, was = this.st, c = low(before[a]).slice(-1);
     this.hist.push(before); this.cells = R.move(this.L, before, a, b, n); this.st = R.status(this.L, this.cells); this.sel = -1;
+    this.v[a].lid = 0;
     this.api.moved();
     const land = () => {
       this.show[a] = this.cells[a]; this.show[b] = this.cells[b]; const va = this.v[a], vb = this.v[b];
       va.minus = 0; vb.plus = 0; va.pose = null; va.lift = 0; va.fly = null;
+      const big = this.mode === 'pour' && !this.st.done[b] && this.cells[b].length === this.L.V[b].cap && R.topRun(low(this.cells[b])) === this.L.V[b].cap;
+      if (big && !this.over) this.api.toast(`${cap(NAME[c])} has ${this.L.need[c]} layers, so this jar stays open`);
       if (this.st.done[b] && !was.done[b]) {
         this.api.sfx('done'); this.burst(this.pos[b].x, this.pos[b].y - this.hgt[b] * 0.6, HUE[c], 22);
         this.tween(320, k => { vb.lid = k; }, () => { vb.lid = 1; }, 0, ease.back);
@@ -217,8 +225,8 @@ export class SortView extends Stage {
       else g.translate(p.x + v.dx, p.y - (pour ? v.lift + (hinted && this.hint[0] === i ? beat * u * 0.16 : 0) : 0));
       if (covered && v.bag === 1) { drawBag(g, u, H, V.cover); g.restore(); continue; }
       if (this.st.locked[i]) g.globalAlpha = 0.45;
-      if (pour) drawJar(g, u, V.cap, this.show[i], { rot: v.pose ? v.pose.r : 0, minus: v.minus, plus: v.plus, plusC: v.plusC, lid: v.lid, glow: hinted || this.sel === i });
-      else { const s = this.show[i]; drawBolt(g, u, V.cap, s, { paint: V.paint, up: this.sel === i || (hinted && this.hint[0] === i) ? R.topRun(s) : v.lift > 0 ? R.topRun(s) : 0, lift: v.lift + (hinted && this.hint[0] === i ? beat * u * 0.3 : 0), lid: v.lid }); }
+      if (pour) drawJar(g, u, V.cap, this.show[i], { rot: v.pose ? v.pose.r : 0, minus: v.minus, plus: v.plus, plusC: v.plusC, lid: this.sel === i ? 0 : v.lid, glow: hinted || this.sel === i });
+      else { const s = this.show[i]; drawBolt(g, u, V.cap, s, { paint: V.paint, up: this.sel === i || (hinted && this.hint[0] === i) ? R.topRun(s) : v.lift > 0 ? R.topRun(s) : 0, lift: v.lift + (hinted && this.hint[0] === i ? beat * u * 0.3 : 0), lid: this.sel === i ? 0 : v.lid }); }
       g.globalAlpha = 1;
       if (this.st.locked[i]) drawLock(g, u, H, this.st.locked[i]);
       if (covered) { g.globalAlpha = v.bag; g.translate(0, -(1 - v.bag) * u * 1.6); drawBag(g, u, H, V.cover); g.globalAlpha = 1; }

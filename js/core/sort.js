@@ -15,13 +15,19 @@ export const topRun = s => {
   while (n < s.length && s[s.length - 1 - n] === c) n++;
   return n;
 };
+const oneColor = t => { for (let k = 1; k < t.length; k++) if (t[k] !== t[0]) return false; return true; };
+const isFull = (L, s, i) => s.length === L.V[i].cap && oneColor(low(s));
+// Finished means every layer or nut of that color is here. On tall jar levels one color has 8 layers,
+// so a normal jar holding 4 of them is full but not finished, and has to stay open.
 export function isDone(L, s, i) {
   if (!s) return false;
   const t = low(s), c = t[0];
-  if (L.mode === 'pour' ? t.length !== L.V[i].cap : t.length !== L.need[c]) return false;
-  for (let k = 1; k < t.length; k++) if (t[k] !== c) return false;
-  return true;
+  if (L.mode === 'nut') return t.length === L.need[c] && oneColor(t);
+  // Levels saved before this rule may have a bag waiting on the 8 layer color. Those keep the old rule.
+  return isFull(L, s, i) && (L.need[c] <= t.length || L.V.some(v => v.cover === c));
 }
+// A finished set can still change bolts, as a whole, if it is sitting on one that is taller than it needs.
+export const canRehome = (L, s, i) => L.mode === 'nut' && isDone(L, s, i) && L.V[i].cap > s.length;
 // Which vessels are finished, covered or locked right now.
 export function status(L, cells) {
   let count = 0, colors = '';
@@ -36,8 +42,10 @@ export function status(L, cells) {
 }
 const shut = (st, i) => st.done[i] || st.covered[i] || st.locked[i] > 0;
 export function canMove(L, cells, a, b, st = status(L, cells)) {
-  if (a === b || shut(st, a) || shut(st, b)) return 0;
   const s = cells[a], t = cells[b], v = L.V[b];
+  if (a === b || shut(st, b)) return 0;
+  if (st.done[a] && canRehome(L, s, a) && !st.locked[a]) return !t && v.cap >= s.length && (!v.paint || v.paint === low(s[0])) ? s.length : 0;
+  if (shut(st, a)) return 0;
   if (!s || t.length >= v.cap) return 0;
   const c = s[s.length - 1];
   if (t && t[t.length - 1] !== c) return 0;
@@ -56,7 +64,7 @@ export function move(L, cells, a, b, n) {
   return out;
 }
 export function isWon(L, cells) {
-  if (L.mode === 'pour') return cells.every((s, i) => !s || isDone(L, s, i));
+  if (L.mode === 'pour') return cells.every((s, i) => !s || isFull(L, s, i));
   const st = status(L, cells);
   return st.count === Object.keys(L.need).length;
 }
@@ -64,7 +72,7 @@ export function moves(L, cells) {
   const st = status(L, cells), out = [];
   for (let a = 0; a < cells.length; a++) {
     const s = cells[a];
-    if (!s || shut(st, a)) continue;
+    if (!s || (shut(st, a) && !canRehome(L, s, a))) continue;
     const run = topRun(s), whole = run === s.length;
     const seen = new Set();
     for (let b = 0; b < cells.length; b++) {
@@ -72,7 +80,8 @@ export function moves(L, cells) {
       if (!n) continue;
       if (!cells[b]) {
         const v = L.V[b], w = L.V[a], kind = v.cap + '/' + (v.paint || '');
-        if (whole && !v.paint && v.cap <= w.cap) continue;       // tipping a pure jar into an empty one is a no-op
+        // Moving a pure stack to an empty is only worth it if that frees a taller bolt, or reaches a taller jar.
+        if (st.done[a] ? v.cap >= w.cap : whole && !v.paint && v.cap <= w.cap) continue;
         if (seen.has(kind)) continue;                            // identical empties are the same move
         seen.add(kind);
       }
@@ -177,7 +186,7 @@ export function genPour(n, mix = '') {
       const max = Math.min(Math.floor(k / 2), 1 + Math.floor(n / 14) + tier, 5);
       const picked = [];
       // Only cover a jar if some color still sits entirely in the open, so covers can't trap each other.
-      const openCols = () => cols.filter(c => !picked.some(i => low(cells[i]).includes(c)));
+      const openCols = () => cols.filter(c => c !== jug && !picked.some(i => low(cells[i]).includes(c)));
       for (const i of r.shuffle([...caps.keys()].filter(i => caps[i] === 4))) {
         if (picked.length >= max) break;
         picked.push(i);
@@ -187,7 +196,7 @@ export function genPour(n, mix = '') {
       picked.forEach((i, j) => {
         // A later cover may wait on a color that an earlier cover releases.
         const held = picked.slice(j);
-        const ok = cols.filter(c => !held.some(h => low(cells[h]).includes(c)));
+        const ok = cols.filter(c => c !== jug && !held.some(h => low(cells[h]).includes(c)));
         V[i].cover = r.pick(r() < 0.4 ? ok : free);
       });
     }
