@@ -3,6 +3,7 @@ export const I = {
   back: s('<path d="M14.5 5 7.5 12l7 7"/>'),
   x: s('<path d="M6 6l12 12M18 6 6 18"/>'),
   gear: s('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
+  cloud: s('<path d="M7 19h10a4.500 4.500 0 0 0 .6-8.960A6 6 0 0 0 6.200 9.500 4.800 4.800 0 0 0 7 19z"/><path d="m9 13.500 2.200 2.200 4-4"/>'),
   gift: s('<path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13"/><path d="M12 7C9 7 7 5.700 7.500 4S11 3 12 7c1-4 4-4.700 4.500-3S15 7 12 7z"/>'),
   coin: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="10" fill="#a86a00"/><circle cx="12" cy="11.500" r="10" fill="#ffc92e"/><circle cx="12" cy="11.500" r="6.800" fill="none" stroke="#c98a07" stroke-width="1.800"/><path d="M9 8.500h6v6H9z" fill="#c98a07"/></svg>',
   undo: s('<path d="M8 5 4 9l4 4"/><path d="M4 9h10a5.500 5.500 0 0 1 0 11H9"/>'),

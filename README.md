@@ -1,6 +1,6 @@
 # Block Arcade
 
-Four endless puzzle games in one web app. No ads, no real money, no accounts, works offline.
+Four endless puzzle games in one web app. No ads, no real money, no accounts, works offline, with an optional cloud save.
 
 - **Water Sort**: pour until every jar holds one color. Later levels add cloudy layers, paper bags and a tall jar.
 - **Slide Out**: slide blocks out through gates of their own color. Later levels add frozen blocks and one-way blocks.
@@ -20,6 +20,8 @@ Plain HTML, CSS and JavaScript. No build step and no dependencies.
 | `js/core/sort.js`, `slide.js`, `fit.js` | Rules, solvers and level generators |
 | `js/core/economy.js` | Coin payouts and booster prices |
 | `js/core/store.js` | Save data, kept in the browser on this device |
+| `js/core/cloud.js` | Copies the save to a Supabase database, found by a secret save code |
+| `db/cloud_saves.sql` | The database side: two tables and two functions |
 | `js/games/` | Drawing and touch input |
 | `sw.js` | Offline cache |
 

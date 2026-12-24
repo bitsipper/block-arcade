@@ -1,6 +1,8 @@
 import * as store from './core/store.js';
+import * as cloud from './core/cloud.js';
 import { PAY, ITEMS, PACK, packPrice, BUNDLE, fastBonus, tidyLimit } from './core/economy.js';
 import { sfx, wake } from './core/audio.js';
+import { tierOf } from './core/rng.js';
 import { best as fitHint } from './core/fit.js';
 import { I } from './icons.js';
 import { SortView, drawJar, drawNut, drawBolt } from './games/sortview.js';
@@ -20,20 +22,23 @@ export const GAMES = {
     how: 'Get every nut of a color onto one bolt. Colors come in different amounts, so big groups need the tall bolts.' },
 };
 const TIER = ['', 'Hard', 'Super hard'];
+const maxPay = t => PAY[t].base + PAY[t].fast + PAY[t].tidy;
+const badge = t => (t ? ` <em class="t${t}">${TIER[t]}</em>` : '');
 
 /* ---------- Level factory ---------- */
-let worker, jobId = 0; const waits = new Map(), cache = new Map();
+// Two workers: one builds levels ahead of time, the other answers hints and shuffles right away.
+const pool = {}, waits = new Map(), cache = new Map(); let jobId = 0;
 function job(name, args) {
-  const local = () => import('./core/jobs.js').then(m => m.run(name, args));
-  if (worker === undefined) {
+  const local = () => import('./core/jobs.js').then(m => m.run(name, args)), lane = name === 'level' ? 'build' : 'ask';
+  if (pool[lane] === undefined) {
     try {
-      worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
-      worker.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); if (w) e.data.err ? w.no(e.data.err) : w.ok(e.data.ok); };
-      worker.onerror = () => { worker = null; for (const w of waits.values()) w.local().then(w.ok, w.no); waits.clear(); };
-    } catch { worker = null; }
+      const w = pool[lane] = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+      w.onmessage = e => { const q = waits.get(e.data.id); waits.delete(e.data.id); if (q) e.data.err ? q.no(e.data.err) : q.ok(e.data.ok); };
+      w.onerror = () => { pool[lane] = null; for (const [id, q] of waits) if (q.lane === lane) { waits.delete(id); q.local().then(q.ok, q.no); } };
+    } catch { pool[lane] = null; }
   }
-  if (!worker) return local();
-  return new Promise((ok, no) => { const id = ++jobId; waits.set(id, { ok, no, local }); worker.postMessage({ id, job: name, args }); });
+  if (!pool[lane]) return local();
+  return new Promise((ok, no) => { const id = ++jobId; waits.set(id, { ok, no, local, lane }); pool[lane].postMessage({ id, job: name, args }); });
 }
 function level(game, n) {
   const k = game + n; if (!cache.has(k)) cache.set(k, job('level', { game, n }));
@@ -81,14 +86,14 @@ function drawHome() {
     const el = document.querySelector(`.cab.${g}`), cv = el.querySelector('canvas'), r = cv.getBoundingClientRect(), d = Math.min(3, devicePixelRatio || 1);
     if (r.width < 10) continue;
     cv.width = r.width * d; cv.height = r.height * d; const x = cv.getContext('2d'); x.scale(d, d); if (r.height < 190) { x.translate(r.width * 0.5, 0); ART[g](x, r.width * 0.49, r.height); } else ART[g](x, r.width, r.height);
-    const n = store.S.games[g].n, t = n % 10 === 0 ? 2 : n % 10 === 5 ? 1 : 0;
-    el.querySelector('span').textContent = `Level ${n}${t ? ' · ' + TIER[t] : ''}`;
+    const n = store.S.games[g].n;
+    el.querySelector('span').innerHTML = `Level ${n}${badge(tierOf(n))}`;
   }
 }
 function goHome() {
   if (view) { keep(); view.destroy(); view = null; }
   hush(); cur = null; $('game').hidden = true; $('home').hidden = false; ground('#1b120c');
-  $('b-gift').hidden = store.S.gift === store.today(); refreshCoins(); drawHome(); prepare();
+  $('b-gift').hidden = store.S.gift === store.today(); refreshCoins(); drawHome(); prepare(); if (booted) cloud.sync().then(offerCode);
 }
 
 /* ---------- Playing ---------- */
@@ -106,9 +111,15 @@ async function play(game, n = store.S.games[game].n, freshStart = false) {
   $('load').classList.remove('on');
   cur = { game, n, L, moves: use?.moves || 0, t: use?.t || 0, frozen: use?.frozen || false, free: use?.free ?? 3, extras: use?.extras || 0, running: (use?.moves || 0) > 0, replay: n < store.S.games[game].n };
   view = new G.View(cv, api); view.load(L, use?.state); fitStage();
-  $('g-lvl').textContent = `Level ${n}${L.tier ? ' · ' + TIER[L.tier] : ''}`;
+  $('g-lvl').innerHTML = `Level ${n}${badge(L.tier)}`;
+  if (L.tier && !use) splash(L.tier, cur.replay);
   info(); dock(); bonus(); refreshCoins(); keep();
   if (!cur.replay) level(game, n + 1);
+}
+// Announce a hard level. It never blocks a tap.
+function splash(t, replay) {
+  const e = document.createElement('div'); e.className = 'splash t' + t; e.innerHTML = `<b>${TIER[t]} level</b>${replay ? '' : `<span>Pays up to ${maxPay(t)} coins</span>`}`;
+  $('stage').append(e); setTimeout(() => e.remove(), 1900);
 }
 const api = {
   sfx, toast,
@@ -222,13 +233,14 @@ function win() {
   else { const up = Math.max(0, stars - had); rows = [['New stars', up * 10]]; total = up * 10; }
   store.S.coins += total; g.stars[n] = Math.max(had, stars); let prize = null;
   if (first) { g.n = n + 1; g.cur = null; store.S.cleared++; store.S.chest++; if (store.S.chest >= 5) { store.S.chest = 0; store.S.chests++; prize = openChest(); } }
+  if (first) cloud.sync();
   const pips = prize ? 5 : store.S.chest;
   store.save(); refreshCoins(); sfx('win'); if (total) setTimeout(() => sfx('coin'), 620); if (first) level(game, n + 1);
   const st = (on, t) => `<div class="star${on ? ' on' : ''}">${I.star}${t}</div>`;
   sheet(`<h2 style="margin-right:0;text-align:center">Level ${n} cleared</h2><div class="stars">${st(1, 'Cleared')}${st(tidy, `${cur.moves} of ${tidyLimit(L.par)} moves`)}${st(fast, `${clock(cur.t)} of ${clock(L.secs)}`)}</div>
     <div class="pay">${rows.map(r => `<span>${r[0]}</span><b>${r[1]}</b>`).join('')}<span class="tot">Coins</span><b class="tot">+${total}</b></div>
     ${first ? `<div class="chest">${I.chest}<div>${prize ? `Chest opened: ${prize}` : `Chest opens in ${5 - pips} more ${5 - pips === 1 ? 'level' : 'levels'}`}<div class="pips">${[0, 1, 2, 3, 4].map(i => `<i class="${i < pips ? 'on' : ''}"></i>`).join('')}</div></div></div>` : ''}
-    <button class="btn" data-do="next">${first ? `Play level ${n + 1}` : `Back to level ${g.n}`}</button><button class="btn alt" data-do="home">All games</button>`, { close: false });
+    ${first && tierOf(n + 1) ? `<div class="warn t${tierOf(n + 1)}"><b>Next: ${TIER[tierOf(n + 1)].toLowerCase()}</b><span>Pays up to ${maxPay(tierOf(n + 1))} coins</span></div>` : ''}<button class="btn" data-do="next">${first ? `Play level ${n + 1}` : `Back to level ${g.n}`}</button><button class="btn alt" data-do="home">All games</button>`, { close: false });
 }
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function openChest() {
@@ -252,18 +264,31 @@ function quickBuy(id) {
   sheet(`<h2>Out of ${id === 'extra' ? 'extras' : t.name.toLowerCase() + 's'}</h2><p>${t.text}</p><div class="row2"><button class="btn gold" data-do="qb" data-id="${id}" data-n="1" ${store.S.coins < t.price ? 'disabled' : ''}>1 for ${I.coin}${t.price}</button><button class="btn gold" data-do="qb" data-id="${id}" data-n="${PACK}" ${store.S.coins < packPrice(id) ? 'disabled' : ''}>${PACK} for ${I.coin}${packPrice(id)}</button></div><p style="margin:14px 0 0">You have ${store.S.coins.toLocaleString('en-US')} coins.${store.S.coins < t.price ? ' Clear another level to earn more.' : ''}</p>`, { after: onShopClose });
 }
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const codeBox = () => `<div class="code" id="save-code">${cloud.C.code}</div>`;
+function offerCode() {
+  if (cur || !$('veil').hidden || cloud.C.shown || !cloud.C.rev || !cloud.C.on) return; cloud.seen('shown');
+  sheet(`<h2>Your progress is backed up</h2><p>Every level and coin now saves online too. This code is the only key to it, so keep it in Notes or your password app. On a new phone, enter it and carry on.</p>${codeBox()}<button class="btn" data-do="copy-code">${I.cloud}Copy save code</button><button class="btn alt" data-do="close">Later</button>`);
+}
+function cloudSheet() {
+  const { on, code } = cloud.C;
+  sheet(`<h2>Cloud save</h2><p id="cloud-st">${cloud.status()}.</p>${on && code ? `${codeBox()}<p style="font-size:14px;margin-top:8px">Keep this code somewhere other than this phone. Anyone who has it can load and change your progress.</p><button class="btn" data-do="copy-code">${I.cloud}Copy save code</button>` : ''}
+    ${on && code ? '<button class="btn alt" data-do="cloud-now">Save now</button>' : ''}
+    <button class="opt" style="margin-top:14px" data-do="cloud-join"><span>Enter a save code<small>Bring progress over from another phone</small></span></button>
+    <button class="opt" role="switch" aria-checked="${on}" data-do="cloud-toggle"><span>Save to the cloud<small>The phone always keeps its own copy too</small></span><span class="sw"></span></button>`);
+}
 function settings() {
   const o = (k, t, d) => `<button class="opt" role="switch" aria-checked="${store.S.settings[k]}" data-do="opt" data-id="${k}"><span>${t}<small>${d}</small></span><span class="sw"></span></button>`;
   sheet(`<h2>Settings</h2>${o('sound', 'Sound', 'Pours, clicks and chimes')}${o('marks', 'Color symbols', 'Adds a shape to every color, easier to tell apart')}
     ${standalone() ? '' : '<button class="opt" data-do="install"><span>Add to Home Screen<small>Full screen and playable offline</small></span></button>'}
-    <button class="opt" data-do="backup"><span>Back up or move progress<small>Copy a code, or paste one from another device</small></span></button>
+    <button class="opt" data-do="cloud"><span>Cloud save<small>${cloud.status()}</small></span>${cloud.nudge() ? '<i class="dot"></i>' : ''}</button>
+    <button class="opt" data-do="backup"><span>Export a copy<small>The whole save as text, works without the cloud</small></span></button>
     <button class="opt" data-do="reset"><span>Erase progress<small>Levels, coins and boosters</small></span></button>
     ${store.persistent ? '' : '<p>This browser is blocking saves, so progress will be lost when you close the page.</p>'}
     <p style="margin:14px 0 0;font-size:14px">${store.S.cleared} levels cleared, ${store.S.chests} chests opened</p>`);
 }
 function levels(game) {
   const g = store.S.games[game], from = Math.max(1, g.n - 299); let h = '';
-  for (let i = g.n; i >= from; i--) h += `<button data-do="lvl" data-id="${game}" data-n="${i}" class="${i === g.n ? 'now' : ''}" aria-label="Level ${i}">${i}<small>${'★'.repeat(g.stars[i] || 0) || '&nbsp;'}</small></button>`;
+  for (let i = g.n; i >= from; i--) h += `<button data-do="lvl" data-id="${game}" data-n="${i}" class="${i === g.n ? 'now' : ''} t${tierOf(i)}" aria-label="Level ${i}${tierOf(i) ? ', ' + TIER[tierOf(i)] : ''}">${i}<small>${'★'.repeat(g.stars[i] || 0) || '&nbsp;'}</small></button>`;
   sheet(`<h2>${GAMES[game].name}</h2><p>${GAMES[game].how}</p>${cur ? '<button class="btn" data-do="restart">Restart this level</button>' : ''}<p style="margin:14px 0 0">Replay a level to win stars you missed. Each new star pays 10 coins.</p><div class="lv">${h}</div>`);
 }
 const DO = {
@@ -277,11 +302,17 @@ const DO = {
   qb(d) { const n = +d.n; if (pay(n === 1 ? ITEMS[d.id].price : packPrice(d.id))) { store.S.items[d.id] += n; store.save(); closeSheet(); use(d.id); } },
   opt(d) { store.S.settings[d.id] = !store.S.settings[d.id]; store.save(); wake(); settings(); $('sheet').style.animation = 'none'; view?.paint(0); drawHome(); },
   install() { sheet(`<h2>Add to Home Screen</h2><ol class="steps"><li>Open this page in Safari.</li><li>Tap Share. If it is not showing, tap the ••• menu first.</li><li>Choose Add to Home Screen, keep Open as Web App on, then tap Add.</li></ol><p>Open it once from the new icon while online. After that it works offline. The icon keeps its own save, so start playing from there.</p>`); },
-  backup() { sheet(`<h2>Back up progress</h2><p>Copy this code somewhere safe. To restore, paste a code over it and tap Restore.</p><textarea id="code" spellcheck="false" autocapitalize="off" aria-label="Backup code">${store.backup()}</textarea><div class="row2"><button class="btn" data-do="copy">Copy</button><button class="btn alt" data-do="restore">Restore</button></div>`); },
-  copy() { const t = $('code'); t.value = store.backup(); const by = () => { t.focus(); t.select(); toast('Select the code and copy it'); }; navigator.clipboard?.writeText ? navigator.clipboard.writeText(t.value).then(() => toast('Copied'), by) : by(); },
-  restore() { if (store.restore($('code').value)) { closeSheet(); if (view) { view.destroy(); view = null; } cur = null; goHome(); toast('Progress restored'); } else toast('That code is not valid. Nothing changed'); },
-  reset() { sheet(`<h2>Erase everything?</h2><p>This removes all levels, stars, coins and boosters on this device. It can't be undone unless you saved a backup code.</p><button class="btn" data-do="close">Keep my progress</button><button class="btn alt" data-do="erase">Erase progress</button>`); },
-  erase() { store.reset(); closeSheet(); if (view) { view.destroy(); view = null; } cur = null; goHome(); toast('Progress erased'); },
+  backup() { sheet(`<h2>Export a copy</h2><p>Copy this text somewhere safe. To restore, paste an export over it and tap Restore.</p><textarea id="code" spellcheck="false" autocapitalize="off" aria-label="Exported save">${store.backup()}</textarea><div class="row2"><button class="btn" data-do="copy">Copy</button><button class="btn alt" data-do="restore">Restore</button></div>`); },
+  copy() { const t = $('code'); t.value = store.backup(); const by = () => { t.focus(); t.select(); toast('Select the text and copy it'); }; navigator.clipboard?.writeText ? navigator.clipboard.writeText(t.value).then(() => toast('Copied'), by) : by(); },
+  restore() { if (store.restore($('code').value)) { closeSheet(); if (view) { view.destroy(); view = null; } cur = null; goHome(); toast('Progress restored'); } else toast('That text is not a valid export. Nothing changed'); },
+  reset() { sheet(`<h2>Erase everything?</h2><p>This removes all levels, stars, coins and boosters from this phone and starts over.</p>${cloud.C.rev ? `<p>Your cloud save stays. You can get it back with this code, so copy it first:</p>${codeBox()}` : '<p>There is no cloud save yet, so this can\'t be undone.</p>'}<button class="btn" data-do="close">Keep my progress</button><button class="btn alt" data-do="erase">Erase progress</button>`); },
+  cloud() { cloudSheet(); },
+  'copy-code'() { const by = () => { const r = document.createRange(); r.selectNodeContents($('save-code')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the code and copy it'); }, ok = () => { cloud.seen('copied'); toast('Copied. Paste it somewhere safe'); }; navigator.clipboard?.writeText ? navigator.clipboard.writeText(cloud.C.code).then(ok, by) : by(); },
+  async 'cloud-now'() { toast('Saving'); await cloud.sync(true); const ok = !cloud.C.dirty && Date.now() - cloud.C.ok < 20000; toast(ok ? 'Saved' : "Can't reach the cloud. Your phone still has everything"); if ($('cloud-st')) $('cloud-st').textContent = cloud.status() + '.'; },
+  async 'cloud-toggle'() { const p = cloud.toggle(); cloudSheet(); $('sheet').style.animation = 'none'; await p; if ($('cloud-st')) $('cloud-st').textContent = cloud.status() + '.'; },
+  'cloud-join'() { sheet(`<h2>Enter a save code</h2><p>${store.S.cleared ? 'Your levels and stars here are combined with that save. Coins and boosters come from whichever has more cleared levels.' : 'This phone picks up where that save left off.'}</p><input id="join" class="code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Save code"><button class="btn" data-do="cloud-load">Load progress</button>`); },
+  async 'cloud-load'() { toast('Looking it up'); const r = await cloud.join($('join').value); if (r === 'ok') { closeSheet(); if (view) { view.destroy(); view = null; } cur = null; goHome(); } toast({ ok: 'Progress loaded', bad: 'That code should have 20 letters and numbers', missing: 'No save found under that code', offline: "Can't reach the cloud. Try again in a moment" }[r]); },
+  erase() { cloud.detach(); store.reset(); closeSheet(); if (view) { view.destroy(); view = null; } cur = null; goHome(); toast('Progress erased'); },
 };
 
 /* ---------- Wiring ---------- */
@@ -290,7 +321,7 @@ let sizing = 0;
 const resize = () => { cancelAnimationFrame(sizing); sizing = requestAnimationFrame(() => { fitStage(); drawHome(); }); };
 new ResizeObserver(resize).observe($('stage')); new ResizeObserver(resize).observe($('cabs'));
 addEventListener('resize', resize); visualViewport?.addEventListener('resize', resize);
-document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); else { lastTick = performance.now(); resize(); setTimeout(resize, 300); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); cloud.flush(); } else { cloud.sync(true); lastTick = performance.now(); resize(); setTimeout(resize, 300); } });
 addEventListener('pagehide', keep);
 addEventListener('pointerdown', wake, true); addEventListener('touchend', wake, true);
 document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
@@ -310,7 +341,18 @@ $('b-gift').onclick = () => {
 $('veil').onclick = e => { const b = e.target.closest('[data-do]'); if (b) return DO[b.dataset.do]?.(b.dataset); if (e.target === $('veil') && $('veil').dataset.close) closeSheet(); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('veil').hidden && $('veil').dataset.close) closeSheet(); });
 
-store.load(); refreshCoins(); goHome();
+let booted = false;
+store.load(); refreshCoins(); goHome(); booted = true;
+cloud.start({
+  status() { $('b-set').classList.toggle('dotted', cloud.nudge()); },
+  // Newer progress arrived from another phone. Show it without throwing away the board being played.
+  changed(merged) {
+    refreshCoins(); if (!cur) return drawHome(); if (cur.won || cur.replay || !view) return;
+    if (merged && store.S.games[cur.game].n === cur.n) return keep();
+    closeSheet(); const g = cur.game; view.destroy(); view = null; play(g); toast('Newer progress loaded');
+  },
+});
+addEventListener('online', () => cloud.sync(true));
 document.fonts?.ready.then(() => { drawHome(); view?.paint(0); });
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
-window.__arcade = { get view() { return view; }, get cur() { return cur; }, store, play };
+window.__arcade = { get view() { return view; }, get cur() { return cur; }, store, play, cloud };

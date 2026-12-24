@@ -9,11 +9,15 @@ const fresh = () => ({
 const merge = (a, b) => { for (const k in b) { if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') merge(a[k], b[k]); else a[k] = b[k]; } return a; };
 export let S = fresh();
 export let persistent = true;
+let saved = null;
+export const onSave = f => { saved = f; };
+export function replace(d) { S = merge(fresh(), JSON.parse(JSON.stringify(d))); write(); }
 export function load() {
   try { const t = localStorage.getItem(KEY); if (t) S = merge(fresh(), JSON.parse(t)); } catch { persistent = false; }
   navigator.storage?.persist?.().catch(() => {});
 }
-export function save() {
+export function save() { write(); saved?.(); }
+function write() {
   try { localStorage.setItem(KEY, JSON.stringify(S)); persistent = true; } catch { persistent = false; }
 }
 export function backup() {

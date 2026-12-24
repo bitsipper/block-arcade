@@ -176,29 +176,28 @@ export function genSlide(n) {
     fill: at(m, [[1, 0.4], [3, 0.55], [6, 0.62], [12, 0.68], [25, 0.72], [60, 0.75]]),
     shapes: m < 5 ? small.slice(0, 6) : m < 12 ? small : m < 70 ? big : [...big, 'r6', 'c6'],
     gateLens: m < 12 ? [2, 2, 3] : m < 45 ? [2, 2, 3, 3] : [1, 2, 2, 3, 3],
-    axis: m >= 8 ? 0.25 : 0, ice: n >= 14 && (n % 4 === 2 || tier) ? Math.min(5, 1 + tier + Math.floor(n / 50)) : 0,
+    axis: m >= 8 ? 0.25 : 0, ice: n >= 14 && (n % 4 === 2 || tier) ? Math.min(4, 1 + tier + Math.floor(n / 50)) : 0,
     pillars: n >= 20 && n % 3 === 1 ? r01(n) + 1 : 0, notch: n >= 10 && n % 4 === 3 ? 1 + r01(n) : 0,
     extra: m >= 30 ? 1 : 0, min: Math.min(3 + Math.floor(m / 6), 9), max: 16,
   };
-  // How many times a block has to be shuffled aside before something can leave.
-  const goal = n < 3 ? 0 : at(m, [[3, 1], [8, 2], [18, 3], [32, 4], [60, 5], [100, 6]]);
-  let best = null, bestScore = -1, solved = 0;
-  const tries = 3000;
-  for (let salt = 0; salt < tries; salt++) {
+  // Depth is how many times a block has to be moved aside before something can leave.
+  // Normal levels aim to land on the target. Hard ones have to reach well past it.
+  const base = at(n, [[1, 0], [3, 1], [8, 2], [15, 3], [25, 4], [45, 5], [80, 6], [130, 7]]);
+  const goal = base + tier * (n < 10 ? 2 : n < 30 ? 3 : 4);
+  let best = null, bestScore = -1e9, solved = 0;
+  for (let salt = 0; salt < 3000; salt++) {
     // If a recipe turns out to be too tight, loosen it rather than ever running out of levels.
     if (!best && salt && salt % 300 === 0) Object.assign(cfg, { ice: Math.max(0, cfg.ice - 2), pillars: 0, notch: 0, fill: cfg.fill * 0.88, min: cfg.min - 2 });
     const r = rng(`slide/${n}/${salt}`);
     const L = attempt(r, n, cfg);
     if (!L) continue;
-    const start = L.blocks.map(b => [b.x, b.y]);
-    const s = solve(L, start, 500);
+    const s = solve(L, L.blocks.map(b => [b.x, b.y]), 260);
     if (!s) continue;
     solved++;
-    const score = Math.min(s.depth, goal + 1) * 10 + L.blocks.length;
+    const score = tier ? -2 * Math.max(0, goal - s.depth) - Math.max(0, s.depth - goal - 2) + L.blocks.length * 0.05 : -Math.abs(s.depth - goal);
     if (score > bestScore) { best = L; bestScore = score; best.sol = s; }
-    if (!goal && !s.depth) { best = L; best.sol = s; break; }
-    if (goal && s.depth >= goal && solved >= 3) break;
-    if (solved >= 40) break;
+    if (tier ? best.sol.depth >= goal && solved >= 6 : best.sol.depth === goal) break;
+    if (solved >= (tier ? 24 : 16)) break;
   }
   if (!best) throw new Error('no slide level ' + n);
   const s = best.sol; delete best.sol;

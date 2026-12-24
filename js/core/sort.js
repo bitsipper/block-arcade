@@ -138,14 +138,16 @@ export function solve(L, start, limit = 6000) {
 
 const LET = 'abcdefghijkl';
 const ramp = (n, steps) => { let v = steps[0][1]; for (const [at, val] of steps) if (n >= at) v = val; return v; };
+// Hard levels are picked, not just rolled: build a few that can be won and keep the longest one.
+const POOL = [1, 4, 5];
 const pure = s => s.length > 1 && topRun(low(s)) === s.length;
 
 export function genPour(n) {
-  const tier = tierOf(n);
+  const tier = tierOf(n); let top = null, found = 0;
   for (let salt = 0; salt < 400; salt++) {
     const r = rng(`pour/${n}/${salt}`);
-    let k = ramp(n, [[1, 2], [2, 3], [4, 4], [7, 5], [11, 6], [17, 7], [26, 8], [40, 9], [60, 10], [90, 11]]);
-    if (n > 6) k = Math.min(12, k + tier + (tier ? 0 : n % 10 === 1 || n % 10 === 6 ? -1 : 0));
+    let k = ramp(n, [[1, 2], [2, 3], [4, 4], [7, 5], [11, 6], [17, 7], [26, 8], [40, 9], [60, 10]]);
+    if (n >= 5) k = Math.min(12, k + tier + (tier || n < 7 ? 0 : n % 10 === 1 || n % 10 === 6 ? -1 : 0));
     if (salt > 200) k = Math.max(3, k - 1);
     const cols = r.shuffle([...LET]).slice(0, k);
     const jug = n >= 20 && (n % 5 === 3 || tier === 2) ? cols[0] : null;
@@ -196,17 +198,19 @@ export function genPour(n) {
     L.sol = sol;
     L.par = sol.length;
     L.secs = Math.round(12 + sol.length * 2.6);
-    return L;
+    if (!top || L.par > top.par) top = L;
+    if (++found >= POOL[tier]) return top;
   }
+  if (top) return top;
   throw new Error('no pour level ' + n);
 }
 
 export function genNut(n) {
-  const tier = tierOf(n);
+  const tier = tierOf(n); let top = null, found = 0;
   for (let salt = 0; salt < 400; salt++) {
     const r = rng(`nut/${n}/${salt}`);
     let k = ramp(n, [[1, 2], [2, 3], [5, 4], [10, 5], [18, 6], [30, 7], [50, 8], [80, 9]]);
-    if (n > 6) k = Math.min(10, k + (tier ? 1 : 0) + (tier === 2 ? 1 : 0));
+    if (n >= 5) k = Math.min(11, k + tier);
     if (salt > 200) k = Math.max(3, k - 1);
     const cols = r.shuffle([...LET]).slice(0, k);
     const hi = n < 3 ? 3 : n < 8 ? 4 : n < 25 ? 5 : 6;
@@ -244,8 +248,10 @@ export function genNut(n) {
     L.sol = sol;
     L.par = sol.length;
     L.secs = Math.round(12 + sol.length * 2.8);
-    return L;
+    if (!top || L.par > top.par) top = L;
+    if (++found >= POOL[tier]) return top;
   }
+  if (top) return top;
   throw new Error('no nut level ' + n);
 }
 

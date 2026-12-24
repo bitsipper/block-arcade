@@ -142,7 +142,7 @@ export function bot(L, cap = 160) {
 }
 
 export function genFit(n) {
-  const tier = tierOf(n);
+  const tier = tierOf(n), more = [1, 1.2, 1.45][tier]; let top = null, found = 0;
   for (let salt = 0; salt < 200; salt++) {
     const r = rng(`fit/${n}/${salt}`), m = n + tier * Math.min(14, n);
     const goal = {}, board = new Array(64).fill(0);
@@ -152,6 +152,7 @@ export function genFit(n) {
       goal.g1 = Math.min(18, 4 + Math.floor(m / 6));
       if (n >= 7 && n % 2) goal.g2 = Math.min(16, 3 + Math.floor(m / 8));
     }
+    for (const k in goal) goal[k] = Math.round(goal[k] * more);
     const stones = n >= 10 && (n % 3 === 1 || tier) ? Math.min(14, 3 + Math.floor(m / 10)) : 0;
     if (stones) goal.stone = stones;
     // Starting pattern: mirrored, so boards look designed.
@@ -177,7 +178,11 @@ export function genFit(n) {
     const par = bot(L);
     if (!par) continue;
     L.par = par; L.secs = Math.round(12 + par * 4);
-    return L;
+    // Aim for a length: longer on hard levels, but never a slog.
+    const want = Math.min([14, 24, 32][tier] + n * [0.25, 0.3, 0.35][tier], [40, 55, 65][tier]);
+    if (!top || Math.abs(par - want) < Math.abs(top.par - want)) top = L;
+    if (++found >= 6) return top;
   }
+  if (top) return top;
   throw new Error('no fit level ' + n);
 }
