@@ -93,7 +93,7 @@ function drawHome() {
 function goHome() {
   if (view) { keep(); view.destroy(); view = null; }
   hush(); cur = null; $('game').hidden = true; $('home').hidden = false; ground('#1b120c');
-  $('b-gift').hidden = store.S.gift === store.today(); refreshCoins(); drawHome(); prepare(); if (booted) cloud.sync().then(offerCode);
+  $('b-gift').hidden = store.S.gift === store.today(); refreshCoins(); drawHome(); prepare(); if (booted) { cloud.sync().then(offerCode); refresh(); }
 }
 
 /* ---------- Playing ---------- */
@@ -321,7 +321,7 @@ let sizing = 0;
 const resize = () => { cancelAnimationFrame(sizing); sizing = requestAnimationFrame(() => { fitStage(); drawHome(); }); };
 new ResizeObserver(resize).observe($('stage')); new ResizeObserver(resize).observe($('cabs'));
 addEventListener('resize', resize); visualViewport?.addEventListener('resize', resize);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); cloud.flush(); } else { cloud.sync(true); lastTick = performance.now(); resize(); setTimeout(resize, 300); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keep(); cloud.flush(); } else { cloud.sync(true); reg?.update().catch(() => {}); refresh(); lastTick = performance.now(); resize(); setTimeout(resize, 300); } });
 addEventListener('pagehide', keep);
 addEventListener('pointerdown', wake, true); addEventListener('touchend', wake, true);
 document.addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('dblclick', e => e.preventDefault());
@@ -354,5 +354,12 @@ cloud.start({
 });
 addEventListener('online', () => cloud.sync(true));
 document.fonts?.ready.then(() => { drawHome(); view?.paint(0); });
-if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
+// Updates: look for one whenever the app comes back, and switch over only from the home screen.
+let reg = null, stale = false;
+function refresh() { if (stale && !cur && $('veil').hidden) location.reload(); }
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { reg = r; }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { stale = true; refresh(); } });
+}
 window.__arcade = { get view() { return view; }, get cur() { return cur; }, store, play, cloud };

@@ -1,5 +1,5 @@
 // Keeps the whole arcade on the device. Bump V whenever any file changes.
-const V = 'block-arcade-2';
+const V = 'block-arcade-3';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dela.woff2', 'fonts/figtree.woff2',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/main.js', 'js/icons.js', 'js/worker.js',
