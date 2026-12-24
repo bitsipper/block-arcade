@@ -141,10 +141,10 @@ export function bot(L, cap = 160) {
   return null;
 }
 
-export function genFit(n) {
+export function genFit(n, mix = '') {
   const tier = tierOf(n), more = [1, 1.2, 1.45][tier]; let top = null, found = 0;
   for (let salt = 0; salt < 200; salt++) {
-    const r = rng(`fit/${n}/${salt}`), m = n + tier * Math.min(14, n);
+    const r = rng(`fit/${mix}${n}/${salt}`), m = n + tier * Math.min(14, n);
     const goal = {}, board = new Array(64).fill(0);
     if (n < 4) goal.lines = [3, 5, 6][n - 1];
     else if (n % 4 === 0) goal.lines = Math.min(24, 6 + Math.floor(m / 5));

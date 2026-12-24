@@ -44,6 +44,12 @@ function level(game, n) {
   const k = game + n; if (!cache.has(k)) cache.set(k, job('level', { game, n }));
   return cache.get(k).then(L => JSON.parse(JSON.stringify(L)));
 }
+// Restarting deals a new layout in the games you can get stuck in. One is kept ready so it's instant.
+const REMIX = ['pour', 'nut', 'fit'], spares = new Map();
+function spare(game, n, base) {
+  const k = game + n; if (!spares.has(k)) spares.set(k, job('remix', { game, n, base, seed: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }));
+  return spares.get(k);
+}
 const prepare = () => { for (const g in GAMES) { const n = store.S.games[g].n; if (!store.S.games[g].cur) level(g, n); level(g, n + 1); } };
 
 /* ---------- Small UI helpers ---------- */
@@ -98,7 +104,7 @@ function goHome() {
 
 /* ---------- Playing ---------- */
 let view = null, cur = null, ticket = 0;
-async function play(game, n = store.S.games[game].n, freshStart = false) {
+async function play(game, n = store.S.games[game].n, freshStart = false, base = 0) {
   const G = GAMES[game], my = ++ticket; if (view) { view.destroy(); view = null; }
   hush(); $('home').hidden = true; $('game').hidden = false; ground(G.ground);
   // A new canvas drops any old listeners and pixels.
@@ -106,7 +112,11 @@ async function play(game, n = store.S.games[game].n, freshStart = false) {
   $('g-name').textContent = G.name; $('g-lvl').textContent = `Level ${n}`; $('g-info').textContent = ''; $('g-bonus').innerHTML = ''; $('load').classList.add('on');
   const saved = store.S.games[game].cur, use = !freshStart && saved && saved.n === n && saved.state?.L ? saved : null;
   let L;
-  try { L = use ? use.state.L : await level(game, n); } catch { cache.delete(game + n); toast('That level failed to build. Try again.'); return goHome(); }
+  try {
+    if (use) L = use.state.L;
+    else if (freshStart && base) { L = await spare(game, n, base).catch(() => null); spares.delete(game + n); L = L || await level(game, n); }
+    else L = await level(game, n);
+  } catch { cache.delete(game + n); toast('That level failed to build. Try again.'); return goHome(); }
   if (my !== ticket) return;
   $('load').classList.remove('on');
   cur = { game, n, L, moves: use?.moves || 0, t: use?.t || 0, frozen: use?.frozen || false, free: use?.free ?? 3, extras: use?.extras || 0, running: (use?.moves || 0) > 0, replay: n < store.S.games[game].n };
@@ -115,6 +125,7 @@ async function play(game, n = store.S.games[game].n, freshStart = false) {
   if (L.tier && !use) splash(L.tier, cur.replay);
   info(); dock(); bonus(); refreshCoins(); keep();
   if (!cur.replay) level(game, n + 1);
+  if (REMIX.includes(game)) spare(game, n, L.base || L.par).catch(() => spares.delete(game + n));
 }
 // Announce a hard level. It never blocks a tap.
 function splash(t, replay) {
@@ -222,8 +233,8 @@ async function use(id) {
 }
 function stuck() {
   const fit = cur.game === 'fit';
-  sheet(`<h2>${fit ? 'No room left' : 'No moves left'}</h2><p>${fit ? 'None of these shapes fit. Use a booster to make space, or start the level again.' : 'Use a booster to open things up, or start the level again.'} Restarting is free.</p>
-    <div class="row2">${(fit ? ['swap', 'hammer'] : ['undo', 'extra']).map(id => `<button class="btn alt" data-do="stuck-use" data-id="${id}">${I[id]}${label(id)}</button>`).join('')}</div><button class="btn" data-do="restart">Restart level</button>`);
+  sheet(`<h2>${fit ? 'No room left' : 'No moves left'}</h2><p>${fit ? 'None of these shapes fit. Use a booster to make space, or start the level again.' : 'Use a booster to open things up, or start the level again.'} Restarting is free and deals a new mix.</p>
+    <div class="row2">${(fit ? ['swap', 'hammer'] : ['undo', 'extra']).map(id => `<button class="btn alt" data-do="stuck-use" data-id="${id}">${I[id]}${label(id)}</button>`).join('')}</div><button class="btn" data-do="restart">Restart with a new mix</button>`);
 }
 function win() {
   const { game, n, L } = cur, g = store.S.games[game], P = PAY[L.tier], first = !cur.replay;
@@ -289,12 +300,12 @@ function settings() {
 function levels(game) {
   const g = store.S.games[game], from = Math.max(1, g.n - 299); let h = '';
   for (let i = g.n; i >= from; i--) h += `<button data-do="lvl" data-id="${game}" data-n="${i}" class="${i === g.n ? 'now' : ''} t${tierOf(i)}" aria-label="Level ${i}${tierOf(i) ? ', ' + TIER[tierOf(i)] : ''}">${i}<small>${'★'.repeat(g.stars[i] || 0) || '&nbsp;'}</small></button>`;
-  sheet(`<h2>${GAMES[game].name}</h2><p>${GAMES[game].how}</p>${cur ? '<button class="btn" data-do="restart">Restart this level</button>' : ''}<p style="margin:14px 0 0">Replay a level to win stars you missed. Each new star pays 10 coins.</p><div class="lv">${h}</div>`);
+  sheet(`<h2>${GAMES[game].name}</h2><p>${GAMES[game].how}</p>${cur ? '<button class="btn" data-do="restart">' + (REMIX.includes(cur.game) ? 'Restart with a new mix' : 'Restart this level') + '</button>' : ''}<p style="margin:14px 0 0">Replay a level to win stars you missed. Each new star pays 10 coins.</p><div class="lv">${h}</div>`);
 }
 const DO = {
   close: closeSheet, home() { closeSheet(); goHome(); },
   next() { const g = cur.game; closeSheet(); play(g); },
-  restart() { const { game, n } = cur; closeSheet(); if (n === store.S.games[game].n) store.S.games[game].cur = null; play(game, n, true); },
+  restart() { const { game, n, L } = cur, base = REMIX.includes(game) ? L.base || L.par : 0; closeSheet(); if (n === store.S.games[game].n) store.S.games[game].cur = null; play(game, n, true, base); },
   'stuck-use'(d) { closeSheet(); use(d.id); },
   lvl(d) { closeSheet(); if (cur && cur.game === d.id && cur.n === +d.n) return; keep(); play(d.id, +d.n); },
   buy(d) { if (pay(ITEMS[d.id].price)) { store.S.items[d.id]++; store.save(); refreshCoins(); shop(true); } },

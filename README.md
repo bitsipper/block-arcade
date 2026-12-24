@@ -25,7 +25,7 @@ Plain HTML, CSS and JavaScript. No build step and no dependencies.
 | `js/games/` | Drawing and touch input |
 | `sw.js` | Offline cache |
 
-Levels are built from their number, so level 37 is the same for everyone. A level is only accepted once the solver (or, in Block Fit, a test player) has finished it.
+Levels are built from their number, so your first try at level 37 is the same for everyone. Restarting deals a new layout of similar length, except in Slide Out, where you can never get stuck for good. A level is only accepted once the solver (or, in Block Fit, a test player) has finished it.
 
 **After changing any file, raise `V` in `sw.js`** or installed copies will keep the old version.
 

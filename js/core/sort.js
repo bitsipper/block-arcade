@@ -142,10 +142,11 @@ const ramp = (n, steps) => { let v = steps[0][1]; for (const [at, val] of steps)
 const POOL = [1, 4, 5];
 const pure = s => s.length > 1 && topRun(low(s)) === s.length;
 
-export function genPour(n) {
+// mix is blank for the first try at a level. Restarts pass a fresh one to get a different layout.
+export function genPour(n, mix = '') {
   const tier = tierOf(n); let top = null, found = 0;
   for (let salt = 0; salt < 400; salt++) {
-    const r = rng(`pour/${n}/${salt}`);
+    const r = rng(`pour/${mix}${n}/${salt}`);
     let k = ramp(n, [[1, 2], [2, 3], [4, 4], [7, 5], [11, 6], [17, 7], [26, 8], [40, 9], [60, 10]]);
     if (n >= 5) k = Math.min(12, k + tier + (tier || n < 7 ? 0 : n % 10 === 1 || n % 10 === 6 ? -1 : 0));
     if (salt > 200) k = Math.max(3, k - 1);
@@ -205,10 +206,10 @@ export function genPour(n) {
   throw new Error('no pour level ' + n);
 }
 
-export function genNut(n) {
+export function genNut(n, mix = '') {
   const tier = tierOf(n); let top = null, found = 0;
   for (let salt = 0; salt < 400; salt++) {
-    const r = rng(`nut/${n}/${salt}`);
+    const r = rng(`nut/${mix}${n}/${salt}`);
     let k = ramp(n, [[1, 2], [2, 3], [5, 4], [10, 5], [18, 6], [30, 7], [50, 8], [80, 9]]);
     if (n >= 5) k = Math.min(11, k + tier);
     if (salt > 200) k = Math.max(3, k - 1);
